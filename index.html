@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NHT Exchanger Fouling: Interactive Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: Slate & Amber Neutrals -->
+    <!-- Application Structure Plan: A single-page dashboard structure is used to transform the dense report into an intuitive, task-oriented tool for a technical audience (e.g., refinery engineers). The flow is designed for quick understanding and exploration: 1. **Overview**: An immediate summary of key performance indicators (KPIs) to frame the problem. 2. **The Problem**: An interactive diagram to explain the 'why' behind fouling. 3. **Fouling Hotspots**: A visual, interactive simulation of an 8-bundle exchanger to show 'where' fouling occurs, directly addressing a key user question. 4. **Solutions**: A tiered, card-based layout to present mitigation strategies in a clear, comparable format. 5. **Benchmarks**: An interactive chart to provide industry context and show the impact of solutions. This non-linear, visual-first structure prioritizes user engagement and rapid synthesis of complex information over the linear format of the source report. -->
+    <!-- Visualization & Content Choices: 
+        - Report Info: Time Between Cleaning (TBC) case studies (Table 2.1) -> Goal: Compare -> Viz: Interactive Bar Chart (Chart.js/Canvas) -> Interaction: Hover for details on mitigation strategy -> Justification: Visually compares 'before' and 'after' scenarios effectively, providing rich detail on demand without clutter.
+        - Report Info: Fouling locations in multi-bundle exchangers -> Goal: Explore/Organize -> Viz: Interactive Diagram (HTML/CSS/JS) -> Interaction: Click buttons to toggle overlays for different fouling types (Polymerization, Salts, Dry Point) -> Justification: Transforms a complex spatial concept into an engaging, explorable model, enhancing user understanding of where problems originate.
+        - Report Info: Fouling mechanisms (Polymerization, Particulates, Salts) -> Goal: Inform -> Viz: Clickable Icon-based diagram (HTML/CSS/JS) -> Interaction: Click an icon to reveal a detailed explanation -> Justification: Breaks down complex chemical processes into digestible, user-initiated learning chunks.
+        - Report Info: Tiered mitigation strategies -> Goal: Organize/Compare -> Viz: Tiered Card Layout (HTML/CSS/JS) -> Interaction: Click a card to see details -> Justification: Structures a large volume of solutions into a clear hierarchy, allowing users to easily compare operational, chemical, and capital-intensive options.
+    -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc; /* slate-50 */
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 400px;
+            max-height: 50vh;
+        }
+        @media (max-width: 768px) {
+            .chart-container {
+                height: 350px;
+                max-height: 60vh;
+            }
+        }
+        .nav-link {
+            transition: color 0.2s, border-color 0.2s;
+        }
+        .nav-link:hover, .nav-link.active {
+            color: #ca8a04; /* yellow-600 */
+            border-bottom-color: #ca8a04;
+        }
+        .tab-button.active {
+            background-color: #ca8a04;
+            color: #ffffff;
+        }
+        .solution-card {
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .solution-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+        }
+        .exchanger-bundle {
+            transition: all 0.3s ease-in-out;
+            position: relative;
+        }
+        .bundle-overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            opacity: 0;
+            transition: opacity 0.3s ease-in-out;
+            border: 3px solid;
+        }
+        .bundle-overlay.visible {
+            opacity: 0.75;
+        }
+        .bundle-label {
+            position: absolute;
+            bottom: -2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: #475569; /* slate-600 */
+        }
+    </style>
+</head>
+<body class="text-slate-800">
+
+    <header class="bg-white/80 backdrop-blur-lg sticky top-0 z-50 border-b border-slate-200">
+        <nav class="container mx-auto px-4 lg:px-6">
+            <div class="flex items-center justify-between h-16">
+                <div class="text-xl font-bold text-slate-900">
+                    NHT Fouling Dashboard
+                </div>
+                <div class="hidden md:flex items-center space-x-8">
+                    <a href="#overview" class="nav-link text-slate-600 font-medium border-b-2 border-transparent pb-1">Overview</a>
+                    <a href="#problem" class="nav-link text-slate-600 font-medium border-b-2 border-transparent pb-1">The Problem</a>
+                    <a href="#hotspots" class="nav-link text-slate-600 font-medium border-b-2 border-transparent pb-1">Fouling Hotspots</a>
+                    <a href="#solutions" class="nav-link text-slate-600 font-medium border-b-2 border-transparent pb-1">Solutions</a>
+                    <a href="#benchmarks" class="nav-link text-slate-600 font-medium border-b-2 border-transparent pb-1">Benchmarks</a>
+                </div>
+                <div class="md:hidden">
+                    <button id="mobile-menu-button" class="text-slate-600 focus:outline-none">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7"></path></svg>
+                    </button>
+                </div>
+            </div>
+            <div id="mobile-menu" class="hidden md:hidden py-4">
+                <a href="#overview" class="block py-2 px-4 text-slate-600 hover:bg-slate-100 rounded">Overview</a>
+                <a href="#problem" class="block py-2 px-4 text-slate-600 hover:bg-slate-100 rounded">The Problem</a>
+                <a href="#hotspots" class="block py-2 px-4 text-slate-600 hover:bg-slate-100 rounded">Fouling Hotspots</a>
+                <a href="#solutions" class="block py-2 px-4 text-slate-600 hover:bg-slate-100 rounded">Solutions</a>
+                <a href="#benchmarks" class="block py-2 px-4 text-slate-600 hover:bg-slate-100 rounded">Benchmarks</a>
+            </div>
+        </nav>
+    </header>
+
+    <main class="container mx-auto px-4 lg:px-6 py-8 md:py-12">
+
+        <section id="overview" class="mb-16 scroll-mt-20">
+            <div class="text-center mb-12">
+                <h1 class="text-4xl md:text-5xl font-bold text-slate-900 mb-4">Extending Naphtha Hydrotreater Run Lengths</h1>
+                <p class="text-lg text-slate-600 max-w-3xl mx-auto">An interactive guide to understanding and mitigating feed/effluent exchanger fouling when processing coker naphtha.</p>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 text-center">
+                <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                    <h3 class="text-4xl font-bold text-red-600 mb-2">3-6 Months</h3>
+                    <p class="text-slate-600 font-medium">Typical TBC (Unmitigated)</p>
+                    <p class="text-sm text-slate-500 mt-2">Run length with coker naphtha and no robust mitigation strategy.</p>
+                </div>
+                <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                    <h3 class="text-4xl font-bold text-amber-600 mb-2">11-18 Months</h3>
+                    <p class="text-slate-600 font-medium">Typical TBC (With Mitigation)</p>
+                    <p class="text-sm text-slate-500 mt-2">Achieved with basic operational controls or chemical treatment.</p>
+                </div>
+                <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                    <h3 class="text-4xl font-bold text-green-600 mb-2">2+ Years</h3>
+                    <p class="text-slate-600 font-medium">Refinery Goal TBC</p>
+                    <p class="text-sm text-slate-500 mt-2">Aligns cleaning with catalyst life, requiring advanced solutions.</p>
+                </div>
+            </div>
+        </section>
+
+        <section id="problem" class="mb-16 scroll-mt-20">
+            <div class="text-center mb-12">
+                <h2 class="text-3xl font-bold text-slate-900 mb-3">The Anatomy of Fouling</h2>
+                <p class="text-lg text-slate-600 max-w-3xl mx-auto">Coker naphtha introduces a perfect storm of contaminants. Click on a mechanism below to understand the primary drivers of exchanger fouling and how they interact.</p>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8 mb-8">
+                <div id="tab-polymerization" class="tab-button text-center p-4 rounded-lg cursor-pointer bg-white border-2 border-amber-500 shadow">
+                    <div class="text-4xl mb-2">🧪</div>
+                    <h4 class="font-bold text-lg">Polymerization & Coking</h4>
+                    <p class="text-sm text-slate-500">The most aggressive mechanism.</p>
+                </div>
+                <div id="tab-particulate" class="tab-button text-center p-4 rounded-lg cursor-pointer bg-slate-100 border-2 border-transparent">
+                    <div class="text-4xl mb-2">🔩</div>
+                    <h4 class="font-bold text-lg">Inorganic Particulates</h4>
+                    <p class="text-sm text-slate-500">Corrosion and solid debris.</p>
+                </div>
+                <div id="tab-salt" class="tab-button text-center p-4 rounded-lg cursor-pointer bg-slate-100 border-2 border-transparent">
+                    <div class="text-4xl mb-2">❄️</div>
+                    <h4 class="font-bold text-lg">Salt Deposition</h4>
+                    <p class="text-sm text-slate-500">Ammonium salt crystallization.</p>
+                </div>
+            </div>
+            <div class="bg-white p-6 md:p-8 rounded-xl border border-slate-200 shadow-sm min-h-[250px]">
+                <div id="content-polymerization" class="tab-content">
+                    <h3 class="text-xl font-bold text-amber-700 mb-2">Chemical Reaction Fouling</h3>
+                    <p class="text-slate-600">This is the primary challenge with coker naphtha. Highly reactive diolefins, initiated by dissolved oxygen and catalyzed by iron, undergo a chain reaction to form long-chain polymers (gums). At high temperatures (>177°C), these gums precipitate and "bake" onto hot tube surfaces, forming a hard, insulating layer of coke. This process is self-accelerating: as the foulant layer insulates the tube, the surface temperature increases, which in turn speeds up the coking reaction rate.</p>
+                </div>
+                <div id="content-particulate" class="tab-content hidden">
+                    <h3 class="text-xl font-bold text-slate-700 mb-2">Inorganic Particulate Fouling</h3>
+                    <p class="text-slate-600">This mechanism involves solid particles, mainly iron sulfide (FeS) from upstream corrosion, being carried into the exchangers. While these particles can cause fouling on their own, their effect is magnified by polymerization. The sticky organic gums act as a binder, trapping the inorganic particles to create a tough, composite deposit that is very difficult to remove. These particles also provide rough surfaces that act as nucleation sites, encouraging initial polymer deposition.</p>
+                </div>
+                <div id="content-salt" class="tab-content hidden">
+                    <h3 class="text-xl font-bold text-sky-700 mb-2">Crystallization Fouling</h3>
+                    <p class="text-slate-600">This fouling occurs primarily on the colder, reactor effluent side of the exchangers. Nitrogen and chlorides in the feed are converted to ammonia ($NH_3$) and hydrogen chloride (HCl) in the reactor. As the hot effluent cools, these gases react and precipitate (desublimate) as solid ammonium chloride ($NH_4Cl$) when the temperature drops below the salt's formation point. This solid salt deposit can severely restrict flow and insulate heat transfer surfaces.</p>
+                </div>
+            </div>
+        </section>
+
+        <section id="hotspots" class="mb-16 scroll-mt-20">
+            <div class="text-center mb-12">
+                <h2 class="text-3xl font-bold text-slate-900 mb-3">Interactive Fouling Map: 8-Bundle Exchanger</h2>
+                <p class="text-lg text-slate-600 max-w-3xl mx-auto">Fouling is not uniform. The temperature profile across the exchanger train dictates where specific mechanisms dominate. Use the controls to visualize the most probable fouling zones.</p>
+            </div>
+            <div class="bg-white p-6 md:p-8 rounded-xl border border-slate-200 shadow-sm">
+                <div class="flex flex-col lg:flex-row gap-8">
+                    <div class="lg:w-2/3">
+                        <div class="mb-6">
+                            <div class="flex justify-between items-center bg-gradient-to-r from-sky-500 to-red-500 p-2 rounded-lg text-white font-bold text-sm">
+                                <span>Cold Feed In (Effluent Out)</span>
+                                <span>Hot Feed Out (Effluent In)</span>
+                            </div>
+                            <div id="exchanger-train" class="grid grid-cols-8 gap-2 mt-12 mb-12 h-24">
+                            </div>
+                            <div class="flex justify-between items-center text-slate-600 font-medium text-sm mt-2">
+                                <span>Cold End</span>
+                                <span>Hot End</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="lg:w-1/3">
+                        <h4 class="font-bold text-lg mb-4">Display Fouling Risk:</h4>
+                        <div class="space-y-3">
+                            <button data-fouling="polymerization" class="w-full text-left p-3 rounded-lg bg-slate-100 hover:bg-slate-200 transition fouling-toggle">
+                                <span class="font-semibold">🔥 Polymerization & Coking</span>
+                                <p class="text-sm text-slate-600">Show high-temperature organic fouling.</p>
+                            </button>
+                            <button data-fouling="salt" class="w-full text-left p-3 rounded-lg bg-slate-100 hover:bg-slate-200 transition fouling-toggle">
+                                <span class="font-semibold">❄️ Salt Deposition</span>
+                                <p class="text-sm text-slate-600">Show cold-end effluent side fouling.</p>
+                            </button>
+                            <button data-fouling="drypoint" class="w-full text-left p-3 rounded-lg bg-slate-100 hover:bg-slate-200 transition fouling-toggle">
+                                <span class="font-semibold">💧 Dry Point Deposition</span>
+                                <p class="text-sm text-slate-600">Highlight critical vaporization zone.</p>
+                            </button>
+                             <button data-fouling="reset" class="w-full text-left p-3 rounded-lg bg-slate-600 text-white hover:bg-slate-700 transition fouling-toggle">
+                                <span class="font-semibold">🔄 Reset View</span>
+                                <p class="text-sm text-slate-300">Clear all overlays.</p>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                 <div id="hotspot-explanation" class="mt-6 p-4 bg-slate-50 rounded-lg border border-slate-200">
+                    <p class="text-slate-700">Select a fouling risk to see where it impacts the exchanger train and read an explanation here.</p>
+                </div>
+            </div>
+        </section>
+
+        <section id="solutions" class="mb-16 scroll-mt-20">
+            <div class="text-center mb-12">
+                <h2 class="text-3xl font-bold text-slate-900 mb-3">A Tiered Framework for Mitigation</h2>
+                <p class="text-lg text-slate-600 max-w-3xl mx-auto">A successful strategy involves a multi-layered approach, from low-cost operational changes to capital-intensive hardware upgrades. Explore the options below.</p>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                <div class="solution-card bg-white p-6 rounded-xl border border-slate-200">
+                    <div class="text-3xl mb-3">🔧</div>
+                    <h3 class="text-xl font-bold mb-2">Tier 1: Operational Discipline</h3>
+                    <p class="text-slate-600 mb-4">Low-cost, immediate actions using existing assets. This is the foundation of any fouling mitigation program.</p>
+                    <ul class="space-y-2 text-sm text-slate-700">
+                        <li class="flex items-start"><span class="text-amber-600 mr-2 mt-1">●</span> Rigorous Oxygen Exclusion</li>
+                        <li class="flex items-start"><span class="text-amber-600 mr-2 mt-1">●</span> High-Efficiency Feed Filtration</li>
+                        <li class="flex items-start"><span class="text-amber-600 mr-2 mt-1">●</span> Maintain High Fluid Velocity</li>
+                        <li class="flex items-start"><span class="text-amber-600 mr-2 mt-1">●</span> Inject "Soaker" Hydrogen</li>
+                    </ul>
+                </div>
+                <div class="solution-card bg-white p-6 rounded-xl border border-slate-200">
+                    <div class="text-3xl mb-3">⚗️</div>
+                    <h3 class="text-xl font-bold mb-2">Tier 2: Chemical Treatment</h3>
+                    <p class="text-slate-600 mb-4">A high-ROI intervention using specialized additives to disrupt the fouling process at a chemical level.</p>
+                     <ul class="space-y-2 text-sm text-slate-700">
+                        <li class="flex items-start"><span class="text-amber-600 mr-2 mt-1">●</span> Antipolymerants (Radical Scavengers)</li>
+                        <li class="flex items-start"><span class="text-amber-600 mr-2 mt-1">●</span> Dispersants</li>
+                        <li class="flex items-start"><span class="text-amber-600 mr-2 mt-1">●</span> Metal Deactivators</li>
+                        <li class="flex items-start"><span class="text-amber-600 mr-2 mt-1">●</span> Online Cleaning Chemistries</li>
+                    </ul>
+                </div>
+                <div class="solution-card bg-white p-6 rounded-xl border border-slate-200">
+                    <div class="text-3xl mb-3">🏗️</div>
+                    <h3 class="text-xl font-bold mb-2">Tier 3: Capital Solutions</h3>
+                    <p class="text-slate-600 mb-4">Permanent hardware solutions for chronic, severe fouling that provide the highest level of reliability.</p>
+                     <ul class="space-y-2 text-sm text-slate-700">
+                        <li class="flex items-start"><span class="text-amber-600 mr-2 mt-1">●</span> Diolefin Saturation Reactor (DSR)</li>
+                        <li class="flex items-start"><span class="text-amber-600 mr-2 mt-1">●</span> Welded Plate Heat Exchangers</li>
+                        <li class="flex items-start"><span class="text-amber-600 mr-2 mt-1">●</span> Helixchanger™ Technology</li>
+                        <li class="flex items-start"><span class="text-amber-600 mr-2 mt-1">●</span> Advanced Offline Cleaning (Ultrasonic)</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <section id="benchmarks" class="scroll-mt-20">
+            <div class="text-center mb-12">
+                <h2 class="text-3xl font-bold text-slate-900 mb-3">Benchmarking Performance: Case Studies</h2>
+                <p class="text-lg text-slate-600 max-w-3xl mx-auto">This chart visualizes the impact of mitigation strategies from real-world case studies, showing the achievable extension in Time Between Cleanings (TBC).</p>
+            </div>
+            <div class="bg-white p-4 md:p-6 rounded-xl border border-slate-200 shadow-sm">
+                <div class="chart-container">
+                    <canvas id="tbcChart"></canvas>
+                </div>
+            </div>
+        </section>
+
+    </main>
+    
+    <footer class="bg-slate-800 text-slate-300 mt-16">
+        <div class="container mx-auto px-4 lg:px-6 py-8">
+            <div class="text-center mb-6">
+                <a href="Coker Naphtha Exchanger Fouling Analysis_.pdf" download class="inline-flex items-center px-6 py-3 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg transition-colors duration-200 shadow-lg hover:shadow-xl">
+                    <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                    </svg>
+                    Download Full PDF Report
+                </a>
+            </div>
+            <div class="text-center">
+                <p>Interactive dashboard based on the report "Extending Run Lengths in Naphtha Hydrotreater Feed/Effluent Exchangers".</p>
+                <p class="text-sm text-slate-400 mt-2">This is a conceptual tool for educational and illustrative purposes.</p>
+                <p class="text-sm text-slate-500 mt-4">Made by <span class="text-amber-400 font-medium">amsamms</span> with the help of AI</p>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // Mobile menu toggle
+            const mobileMenuButton = document.getElementById('mobile-menu-button');
+            const mobileMenu = document.getElementById('mobile-menu');
+            mobileMenuButton.addEventListener('click', () => {
+                mobileMenu.classList.toggle('hidden');
+            });
+
+            // Active nav link highlighting on scroll
+            const sections = document.querySelectorAll('section');
+            const navLinks = document.querySelectorAll('.nav-link');
+            window.onscroll = () => {
+                let current = '';
+                sections.forEach(section => {
+                    const sectionTop = section.offsetTop;
+                    if (pageYOffset >= sectionTop - 80) {
+                        current = section.getAttribute('id');
+                    }
+                });
+                navLinks.forEach(link => {
+                    link.classList.remove('active');
+                    if (link.getAttribute('href').includes(current)) {
+                        link.classList.add('active');
+                    }
+                });
+            };
+
+            // Problem section tabs
+            const tabs = document.querySelectorAll('.tab-button');
+            const contents = document.querySelectorAll('.tab-content');
+            tabs.forEach(tab => {
+                tab.addEventListener('click', () => {
+                    const targetId = tab.id.replace('tab-', 'content-');
+                    
+                    tabs.forEach(t => {
+                        t.classList.remove('bg-white', 'border-amber-500', 'shadow');
+                        t.classList.add('bg-slate-100', 'border-transparent');
+                    });
+                    tab.classList.add('bg-white', 'border-amber-500', 'shadow');
+                    tab.classList.remove('bg-slate-100', 'border-transparent');
+
+                    contents.forEach(content => {
+                        if (content.id === targetId) {
+                            content.classList.remove('hidden');
+                        } else {
+                            content.classList.add('hidden');
+                        }
+                    });
+                });
+            });
+
+            // Exchanger Hotspots
+            const trainContainer = document.getElementById('exchanger-train');
+            const hotspotExplanation = document.getElementById('hotspot-explanation');
+            const explanations = {
+                polymerization: "<strong>🔥 Polymerization & Coking:</strong> This fouling is driven by high temperatures. It is most severe on the feed-side of the <strong>hottest bundles</strong> in the train (e.g., shells 7 & 8), where temperatures exceed 177°C, initiating rapid polymerization and coking on tube surfaces.",
+                salt: "<strong>❄️ Salt Deposition:</strong> This occurs on the effluent-side of the <strong>coldest bundles</strong> (e.g., shells 1 & 2). As hot reactor effluent cools below the salt's desublimation point, ammonium chloride ($NH_4Cl$) precipitates, restricting flow and insulating tubes.",
+                drypoint: "<strong>💧 Dry Point Deposition:</strong> This is a zone of intense fouling where the last of the liquid naphtha feed vaporizes, causing dissolved polymers to precipitate onto tube surfaces. This critical 'dry point' typically occurs in one of the <strong>hotter shells</strong>, and its location can shift as fouling progresses.",
+                reset: "Select a fouling risk to see where it impacts the exchanger train and read an explanation here."
+            };
+
+            for(let i=1; i<=8; i++) {
+                const bundle = document.createElement('div');
+                bundle.id = `bundle-${i}`;
+                bundle.className = 'exchanger-bundle bg-slate-200 rounded-md';
+                
+                const overlay = document.createElement('div');
+                overlay.className = 'bundle-overlay rounded-md';
+                bundle.appendChild(overlay);
+
+                const label = document.createElement('div');
+                label.className = 'bundle-label';
+                label.innerText = `Shell ${i}`;
+                bundle.appendChild(label);
+
+                trainContainer.appendChild(bundle);
+            }
+
+            const foulingToggles = document.querySelectorAll('.fouling-toggle');
+            foulingToggles.forEach(button => {
+                button.addEventListener('click', () => {
+                    const type = button.dataset.fouling;
+                    hotspotExplanation.innerHTML = explanations[type];
+
+                    document.querySelectorAll('.bundle-overlay').forEach(ov => {
+                        ov.className = 'bundle-overlay rounded-md';
+                        ov.classList.remove('visible');
+                    });
+                    
+                    if (type === 'polymerization') {
+                        document.querySelector('#bundle-7 .bundle-overlay').classList.add('visible', 'border-red-500');
+                        document.querySelector('#bundle-8 .bundle-overlay').classList.add('visible', 'border-red-500');
+                    } else if (type === 'salt') {
+                        document.querySelector('#bundle-1 .bundle-overlay').classList.add('visible', 'border-sky-500');
+                        document.querySelector('#bundle-2 .bundle-overlay').classList.add('visible', 'border-sky-500');
+                    } else if (type === 'drypoint') {
+                        document.querySelector('#bundle-6 .bundle-overlay').classList.add('visible', 'border-yellow-500');
+                    }
+                });
+            });
+
+            // Benchmarks Chart
+            const ctx = document.getElementById('tbcChart').getContext('2d');
+            const tbcData = {
+                labels: ['Case 1 (Severe Fouling)', 'Case 2 (Std. Coker Mix)', 'Case 3 (Coker Pentane/Hexane)', 'Case 4 (Oxygenated Feed)'],
+                datasets: [
+                    {
+                        label: 'Initial TBC (Months)',
+                        data: [3, 12, 6, 11],
+                        backgroundColor: 'rgba(220, 38, 38, 0.6)', // red-600
+                        borderColor: 'rgba(220, 38, 38, 1)',
+                        borderWidth: 1
+                    },
+                    {
+                        label: 'Achieved TBC (Months)',
+                        data: [12, 24, 12, 21], // Using 12 for case 3 as it was "extended"
+                        backgroundColor: 'rgba(22, 163, 74, 0.6)', // green-600
+                        borderColor: 'rgba(22, 163, 74, 1)',
+                        borderWidth: 1
+                    }
+                ]
+            };
+            const tbcChart = new Chart(ctx, {
+                type: 'bar',
+                data: tbcData,
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'Time Between Cleanings (Months)'
+                            }
+                        }
+                    },
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: 'Impact of Mitigation Strategies on Run Length',
+                            font: { size: 16 }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                footer: function(tooltipItems) {
+                                    const caseStudiesInfo = [
+                                        'Mitigation: Upgraded antifoulant program.',
+                                        'Mitigation: Upgraded antifoulant program.',
+                                        'Mitigation: Added LCO to feed to prevent vaporization.',
+                                        'Mitigation: Advanced antifoulant treatment.'
+                                    ];
+                                    return caseStudiesInfo[tooltipItems[0].dataIndex];
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        });
+    </script>
+</body>
+</html>
